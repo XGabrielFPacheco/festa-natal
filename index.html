@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Organização da Festa de Natal</title>
+<style>
+  :root { --red:#b3262e; --green:#1f6b45; --bg:#f7f4ef; --card:#fff; --line:#e4ded4; --muted:#6b6459; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,"Segoe UI",sans-serif; background:var(--bg); color:#2a2622; }
+  header { background:var(--red); color:#fff; padding:20px 24px; }
+  header h1 { margin:0 0 6px; font-size:24px; }
+  header input { background:transparent; border:1px solid rgba(255,255,255,.4); color:#fff; padding:6px 8px; border-radius:6px; font-size:14px; }
+  header input::placeholder { color:rgba(255,255,255,.7); }
+  nav { display:flex; flex-wrap:wrap; gap:4px; background:#fff; border-bottom:1px solid var(--line); padding:0 16px; position:sticky; top:0; z-index:5; }
+  nav button { border:0; background:none; padding:14px 14px; font-size:14px; cursor:pointer; color:var(--muted); border-bottom:3px solid transparent; }
+  nav button.active { color:var(--red); border-bottom-color:var(--red); font-weight:600; }
+  main { max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
+  section { display:none; } section.active { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .card h2 { margin:0 0 12px; font-size:18px; color:var(--green); }
+  [id^="t-"] { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  table { width:100%; min-width:560px; border-collapse:collapse; font-size:14px; }
+  td input, td select { font-size:16px !important; }
+  th { text-align:left; font-weight:600; color:var(--muted); font-size:12px; text-transform:uppercase; padding:6px; border-bottom:2px solid var(--line); }
+  td { padding:4px 6px; border-bottom:1px solid var(--line); }
+  td input, td select { width:100%; border:1px solid transparent; background:transparent; padding:6px; font-size:14px; border-radius:4px; font-family:inherit; }
+  td input:hover, td select:hover { border-color:var(--line); }
+  td input:focus, td select:focus { outline:none; border-color:var(--green); background:#fff; }
+  td input[type=checkbox] { width:18px; height:18px; }
+  .del { border:0; background:none; color:#aaa; cursor:pointer; font-size:18px; }
+  .del:hover { color:var(--red); }
+  .add { margin-top:10px; border:1px dashed var(--green); color:var(--green); background:none; padding:8px 14px; border-radius:6px; cursor:pointer; font-size:14px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:16px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .stat .label { font-size:12px; color:var(--muted); text-transform:uppercase; }
+  .stat .value { font-size:22px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .neg { color:var(--red); } .pos { color:var(--green); }
+  .tools { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .tools button, .tools label { border:1px solid rgba(255,255,255,.5); background:transparent; color:#fff; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .muted { color:var(--muted); font-size:13px; }
+  @media print { nav, .add, .del, .tools { display:none; } section { display:block !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎄 Organização da Festa</h1>
+  <input id="evNome" placeholder="Nome da festa"> <input id="evData" type="date"> <input id="evLocal" placeholder="Local">
+  <div class="tools">
+    <button onclick="exportar()">Exportar backup</button>
+    <label>Importar backup<input type="file" accept=".json" hidden onchange="importar(event)"></label>
+    <button onclick="window.print()">Imprimir</button>
+    <button onclick="carregar()">Atualizar</button>
+    <button onclick="sair()">Sair</button>
+  </div>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section id="resumo"><div class="stats" id="statsResumo"></div><div class="card"><h2>Pendências</h2><div id="pendencias"></div></div></section>
+  <section id="convidados"><div class="card"><h2>Lista de convidados</h2><div id="t-convidados"></div></div></section>
+  <section id="cardapio"><div class="card"><h2>Cardápio — quem traz o quê</h2><div id="t-cardapio"></div></div></section>
+  <section id="estrutura"><div class="card"><h2>Estrutura — responsabilidades</h2><div id="t-estrutura"></div></div></section>
+  <section id="presentes"><div class="card"><h2>Meus presentes</h2><p class="muted">Lista pessoal: o que vou dar para cada convidado.</p><div id="t-presentes"></div></div></section>
+  <section id="financeiro">
+    <div class="stats" id="statsFin"></div>
+    <div class="card"><h2>Despesas</h2><div id="t-despesas"></div></div>
+    <div class="card"><h2>Contribuições (rateio)</h2><p class="muted">Valor sugerido por pessoa = total de despesas ÷ número de pagantes.</p><div id="t-contribuicoes"></div></div>
+  </section>
+</main>
+<div id="login" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20;align-items:center;justify-content:center;padding:16px">
+  <form class="card" style="width:100%;max-width:340px" onsubmit="entrar(event)">
+    <h2>🎄 Entrar</h2>
+    <p><input id="lgEmail" type="email" placeholder="E-mail" required style="width:100%;padding:10px;font-size:16px"></p>
+    <p><input id="lgSenha" type="password" placeholder="Senha" required style="width:100%;padding:10px;font-size:16px"></p>
+    <button class="add" style="width:100%">Entrar</button>
+    <p id="lgErro" class="neg" style="font-size:13px"></p>
+  </form>
+</div>
+<div id="status" style="position:fixed;bottom:12px;right:12px;background:#2a2622;color:#fff;padding:6px 12px;border-radius:6px;font-size:13px;opacity:0;transition:opacity .3s"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// ===== CONFIGURAÇÃO DO SUPABASE =====
+// Supabase > Project Settings > API: copie a "Project URL" e a chave "anon public"
+const SUPABASE_URL = 'https://jultyqkojanmimlqcait.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_6FNn3exImN5HjWd0JLyqfA_uZzRZbXz';
+// ====================================
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const brl = v => (+v || 0).toLocaleString('pt-BR', { style:'currency', currency:'BRL' });
+let D = { evento:{}, convidados:[], cardapio:[], estrutura:[], presentes:[], despesas:[], contribuicoes:[] };
+const save = () => stats();
+let stTimer;
+function aviso(msg, erro) {
+  const el = document.getElementById('status');
+  el.textContent = msg; el.style.background = erro ? '#b3262e' : '#2a2622'; el.style.opacity = 1;
+  clearTimeout(stTimer); stTimer = setTimeout(() => el.style.opacity = 0, erro ? 5000 : 1500);
+}
+async function carregar() {
+  const ev = await sb.from('evento').select('*').eq('id', 1).maybeSingle();
+  if (ev.error) return aviso('Erro ao carregar: ' + ev.error.message, true);
+  D.evento = ev.data || { id:1 };
+  for (const k of Object.keys(SCHEMA)) {
+    const r = await sb.from(k).select('*').order('criado_em');
+    if (r.error) return aviso('Erro ao carregar ' + k + ': ' + r.error.message, true);
+    D[k] = r.data;
+  }
+  ['nome','data','local'].forEach(f => document.getElementById('ev' + f[0].toUpperCase() + f.slice(1)).value = D.evento[f] || '');
+  renderAll();
+}
+const pend = {};
+function gravar(tabela, id, campo, valor) {
+  const k = tabela + id + campo;
+  clearTimeout(pend[k]);
+  pend[k] = setTimeout(async () => {
+    delete pend[k];
+    const { error } = tabela === 'evento'
+      ? await sb.from('evento').upsert({ id:1, [campo]: valor })
+      : await sb.from(tabela).update({ [campo]: valor }).eq('id', id);
+    error ? aviso('Erro ao salvar: ' + error.message, true) : aviso('Salvo ✓');
+  }, 600);
+}
+async function entrar(e) {
+  e.preventDefault();
+  const { error } = await sb.auth.signInWithPassword({ email: lgEmail.value, password: lgSenha.value });
+  if (error) return lgErro.textContent = 'E-mail ou senha inválidos';
+  login.style.display = 'none'; carregar();
+}
+async function sair() { await sb.auth.signOut(); location.reload(); }
+const nomes = () => D.convidados.map(c => c.nome).filter(Boolean);
+
+const TABS = [['resumo','Resumo'],['convidados','Convidados'],['cardapio','Cardápio'],['estrutura','Estrutura'],['presentes','Presentes'],['financeiro','Financeiro']];
+const SCHEMA = {
+  convidados:[['nome','Nome','text'],['adultos','Adultos','number'],['criancas','Crianças','number'],['status','Status',['Convidado','Confirmado','Talvez','Não vem']],['contato','Contato','text']],
+  cardapio:[['item','Item','text'],['categoria','Categoria',['Entrada','Prato principal','Acompanhamento','Sobremesa','Bebida','Outro']],['qtd','Quantidade','text'],['resp','Quem traz','pessoa'],['ok','Garantido','check']],
+  estrutura:[['tarefa','Tarefa / item','text'],['resp','Responsável','pessoa'],['prazo','Prazo','date'],['ok','Feito','check']],
+  presentes:[['para','Para','pessoa'],['presente','Presente','text'],['valor','Valor (R$)','number'],['comprado','Comprado','check'],['embrulhado','Embrulhado','check']],
+  despesas:[['descricao','Descrição','text'],['categoria','Categoria',['Comida','Bebidas','Decoração','Estrutura','Descartáveis','Outro']],['valor','Valor (R$)','number'],['pago_por','Pago por','pessoa'],['pago','Pago','check']],
+  contribuicoes:[['nome','Pessoa','pessoa'],['valor','Valor pago (R$)','number']]
+};
+
+function table(key) {
+  const cols = SCHEMA[key], el = document.getElementById('t-' + key);
+  let h = '<table><thead><tr>' + cols.map(c => `<th>${c[1]}</th>`).join('') + '<th></th></tr></thead><tbody>';
+  D[key].forEach((row, i) => {
+    h += '<tr>' + cols.map(([f,, t]) => {
+      const v = row[f] ?? '', a = `data-k="${key}" data-i="${i}" data-f="${f}"`;
+      if (t === 'check') return `<td><input type="checkbox" ${a} ${v ? 'checked' : ''}></td>`;
+      if (t === 'pessoa' || Array.isArray(t)) {
+        const opts = t === 'pessoa' ? ['', ...nomes()] : t;
+        if (v && !opts.includes(v)) opts.push(v);
+        return `<td><select ${a}>${opts.map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></td>`;
+      }
+      return `<td><input type="${t}" ${t === 'number' ? 'class="num" step="any" min="0"' : ''} ${a} value="${esc(v)}"></td>`;
+    }).join('') + `<td><button class="del" title="Remover" onclick="del('${key}',${i})">×</button></td></tr>`;
+  });
+  el.innerHTML = h + `</tbody></table><button class="add" onclick="add('${key}')">+ Adicionar</button>`;
+}
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+async function add(key) {
+  const { data, error } = await sb.from(key).insert({}).select().single();
+  if (error) return aviso('Erro ao adicionar: ' + error.message, true);
+  D[key].push(data); table(key); stats();
+}
+async function del(key, i) {
+  if (!confirm('Remover esta linha?')) return;
+  const { error } = await sb.from(key).delete().eq('id', D[key][i].id);
+  if (error) return aviso('Erro ao remover: ' + error.message, true);
+  D[key].splice(i, 1); renderAll(); aviso('Removido ✓');
+}
+
+document.addEventListener('input', e => {
+  const { k, i, f } = e.target.dataset; if (!k) return;
+  const t = e.target.type;
+  const v = t === 'checkbox' ? e.target.checked : t === 'number' ? (+e.target.value || 0) : t === 'date' ? (e.target.value || null) : e.target.value;
+  D[k][i][f] = v; gravar(k, D[k][i].id, f, v);
+  save();
+});
+document.addEventListener('change', e => { if (e.target.dataset.k === 'convidados' && e.target.dataset.f === 'nome') renderAll(); });
+
+function stat(l, v, cls = '') { return `<div class="stat"><div class="label">${l}</div><div class="value ${cls}">${v}</div></div>`; }
+function stats() {
+  const conf = D.convidados.filter(c => c.status === 'Confirmado');
+  const pessoas = conf.reduce((s, c) => s + (+c.adultos || 0) + (+c.criancas || 0), 0);
+  const desp = D.despesas.reduce((s, d) => s + (+d.valor || 0), 0);
+  const pres = D.presentes.reduce((s, p) => s + (+p.valor || 0), 0);
+  const arrec = D.contribuicoes.reduce((s, c) => s + (+c.valor || 0), 0);
+  const pagantes = D.contribuicoes.length || conf.length || 1;
+  const saldo = arrec - desp;
+  document.getElementById('statsFin').innerHTML =
+    stat('Total de despesas', brl(desp)) + stat('Arrecadado', brl(arrec)) +
+    stat('Saldo', brl(saldo), saldo < 0 ? 'neg' : 'pos') + stat('Por pessoa (' + pagantes + ')', brl(desp / pagantes)) +
+    stat('Meus presentes', brl(pres)) + stat('Meu gasto (presentes + minha cota)', brl(pres + desp / pagantes));
+  document.getElementById('statsResumo').innerHTML =
+    stat('Convidados', D.convidados.length) + stat('Confirmados (pessoas)', pessoas) +
+    stat('Itens do cardápio', D.cardapio.length) + stat('Tarefas feitas', D.estrutura.filter(x => x.ok).length + '/' + D.estrutura.length) +
+    stat('Presentes comprados', D.presentes.filter(p => p.comprado).length + '/' + D.presentes.length) + stat('Custo total', brl(desp + pres));
+  const p = [];
+  D.cardapio.filter(c => !c.resp).forEach(c => p.push(`🍽️ "${c.item || 'item sem nome'}" sem responsável`));
+  D.estrutura.filter(x => !x.ok).forEach(x => p.push(`🪑 ${x.tarefa || 'tarefa'} — ${x.resp || 'sem responsável'}${x.prazo ? ' (até ' + x.prazo.split('-').reverse().join('/') + ')' : ''}`));
+  D.presentes.filter(x => !x.comprado).forEach(x => p.push(`🎁 Comprar presente para ${x.para || '?'}`));
+  D.convidados.filter(c => c.status === 'Convidado' || c.status === 'Talvez').forEach(c => p.push(`📩 Confirmar presença de ${c.nome}`));
+  document.getElementById('pendencias').innerHTML = p.length ? '<ul>' + p.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="muted">Tudo certo! 🎉</p>';
+}
+
+function renderAll() { Object.keys(SCHEMA).forEach(table); stats(); }
+document.getElementById('nav').innerHTML = TABS.map(([id, l]) => `<button data-t="${id}">${l}</button>`).join('');
+function show(id) {
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === id));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.t === id));
+  location.hash = id;
+}
+document.getElementById('nav').onclick = e => e.target.dataset.t && show(e.target.dataset.t);
+
+['nome','data','local'].forEach(f => {
+  const el = document.getElementById('ev' + f[0].toUpperCase() + f.slice(1));
+  el.oninput = () => { D.evento[f] = el.value || null; gravar('evento', 1, f, el.value || null); };
+});
+function exportar() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(D, null, 2)], { type:'application/json' }));
+  a.download = 'festa-backup.json'; a.click();
+}
+function importar(e) {
+  const r = new FileReader();
+  r.onload = async () => {
+    let B; try { B = JSON.parse(r.result); } catch { return alert('Arquivo inválido'); }
+    if (!confirm('Adicionar ao banco as linhas deste backup?')) return;
+    for (const k of Object.keys(SCHEMA)) {
+      const rows = (B[k] || []).map(row => {
+        const o = {};
+        SCHEMA[k].forEach(([f]) => {
+          const v = row[f] ?? (f === 'pago_por' ? row.pagoPor : undefined);
+          if (v !== undefined) o[f] = (v === '' && f === 'prazo') ? null : v;
+        });
+        return o;
+      });
+      if (rows.length) {
+        const { error } = await sb.from(k).insert(rows);
+        if (error) return aviso('Erro ao importar ' + k + ': ' + error.message, true);
+      }
+    }
+    carregar(); aviso('Backup importado ✓');
+  };
+  r.readAsText(e.target.files[0]);
+}
+show(location.hash.slice(1) || 'resumo');
+sb.auth.getSession().then(({ data }) => data.session ? carregar() : (login.style.display = 'flex'));
+window.addEventListener('focus', () => {
+  if (Object.keys(pend).length || document.querySelector('td :focus')) return;
+  sb.auth.getSession().then(({ data }) => data.session && carregar());
+});
+</script>
+</body>
+</html>
