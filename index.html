@@ -59,7 +59,10 @@
 <main>
   <section id="resumo"><div class="stats" id="statsResumo"></div><div class="card"><h2>Pendências</h2><div id="pendencias"></div></div></section>
   <section id="convidados"><div class="card"><h2>Lista de convidados</h2><div id="t-convidados"></div></div></section>
-  <section id="cardapio"><div class="card"><h2>Cardápio — quem traz o quê</h2><div id="t-cardapio"></div></div></section>
+  <section id="cardapio"><div class="card"><h2>Cardápio — quem traz o quê</h2><div id="t-cardapio"></div></div>
+    <div class="card"><h2>Ingredientes por prato</h2><p class="muted">Tudo aqui entra automaticamente na aba Compras.</p><div id="ingr"></div></div></section>
+  <section id="compras"><div class="card"><h2>Lista de compras</h2><p class="muted">Soma dos ingredientes de todos os pratos (mesmo nome e unidade são somados).</p><div id="compras-lista"></div></div></section>
+  <section id="tarefas"><div class="card"><h2>Minhas tarefas</h2><div id="t-tarefas"></div></div></section>
   <section id="estrutura"><div class="card"><h2>Estrutura — responsabilidades</h2><div id="t-estrutura"></div></div></section>
   <section id="presentes"><div class="card"><h2>Meus presentes</h2><p class="muted">Lista pessoal: o que vou dar para cada convidado.</p><div id="t-presentes"></div></div></section>
   <section id="financeiro">
@@ -104,6 +107,9 @@ async function carregar() {
     if (r.error) return aviso('Erro ao carregar ' + k + ': ' + r.error.message, true);
     D[k] = r.data;
   }
+  const ig = await sb.from('ingredientes').select('*').order('criado_em');
+  if (ig.error) return aviso('Erro ao carregar ingredientes: ' + ig.error.message, true);
+  D.ingredientes = ig.data;
   ['nome','data','local'].forEach(f => document.getElementById('ev' + f[0].toUpperCase() + f.slice(1)).value = D.evento[f] || '');
   renderAll();
 }
@@ -128,15 +134,68 @@ async function entrar(e) {
 async function sair() { await sb.auth.signOut(); location.reload(); }
 const nomes = () => D.convidados.map(c => c.nome).filter(Boolean);
 
-const TABS = [['resumo','Resumo'],['convidados','Convidados'],['cardapio','Cardápio'],['estrutura','Estrutura'],['presentes','Presentes'],['financeiro','Financeiro']];
+const TABS = [['resumo','Resumo'],['convidados','Convidados'],['cardapio','Cardápio'],['compras','Compras'],['tarefas','Tarefas'],['estrutura','Estrutura'],['presentes','Presentes'],['financeiro','Financeiro']];
 const SCHEMA = {
   convidados:[['nome','Nome','text'],['adultos','Adultos','number'],['criancas','Crianças','number'],['status','Status',['Convidado','Confirmado','Talvez','Não vem']],['contato','Contato','text']],
   cardapio:[['item','Item','text'],['categoria','Categoria',['Entrada','Prato principal','Acompanhamento','Sobremesa','Bebida','Outro']],['qtd','Quantidade','text'],['resp','Quem traz','pessoa'],['ok','Garantido','check']],
   estrutura:[['tarefa','Tarefa / item','text'],['resp','Responsável','pessoa'],['prazo','Prazo','date'],['ok','Feito','check']],
   presentes:[['para','Para','pessoa'],['presente','Presente','text'],['valor','Valor (R$)','number'],['comprado','Comprado','check'],['embrulhado','Embrulhado','check']],
   despesas:[['descricao','Descrição','text'],['categoria','Categoria',['Comida','Bebidas','Decoração','Estrutura','Descartáveis','Outro']],['valor','Valor (R$)','number'],['pago_por','Pago por','pessoa'],['pago','Pago','check']],
-  contribuicoes:[['nome','Pessoa','pessoa'],['valor','Valor pago (R$)','number']]
+  contribuicoes:[['nome','Pessoa','pessoa'],['valor','Valor pago (R$)','number']],
+  tarefas:[['tarefa','Tarefa','text'],['prazo','Prazo','date'],['prioridade','Prioridade',['Alta','Média','Baixa']],['obs','Observação','text'],['feito','Feito','check']]
 };
+D.ingredientes = []; D.tarefas = [];
+const UNIDADES = ['un','kg','g','L','ml','caixa','lata','pote','pacote','garrafa','cabeça','tablete','frasco','rolo','maço'];
+function renderIngr() {
+  const el = document.getElementById('ingr');
+  el.innerHTML = D.cardapio.length ? D.cardapio.map(c => {
+    const rows = D.ingredientes.map((g, i) => [g, i]).filter(([g]) => g.cardapio_id === c.id);
+    return `<h3 style="margin:14px 0 4px;font-size:15px">${esc(c.item || 'Prato sem nome')}</h3>
+      <table style="min-width:0"><thead><tr><th>Ingrediente</th><th style="width:110px">Qtd</th><th style="width:130px">Unidade</th><th style="width:30px"></th></tr></thead><tbody>` +
+      rows.map(([g, i]) => { const a = `data-k="ingredientes" data-i="${i}"`; const us = UNIDADES.includes(g.unidade) ? UNIDADES : [...UNIDADES, g.unidade];
+        return `<tr><td><input ${a} data-f="nome" value="${esc(g.nome)}"></td><td><input type="number" class="num" step="any" min="0" ${a} data-f="qtd" value="${esc(g.qtd)}"></td>
+        <td><select ${a} data-f="unidade">${us.map(u => `<option ${u === g.unidade ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></td>
+        <td><button class="del" onclick="delIngr(${i})">×</button></td></tr>`; }).join('') +
+      `</tbody></table><button class="add" onclick="addIngr('${c.id}')">+ Ingrediente</button>`;
+  }).join('') : '<p class="muted">Adicione pratos no cardápio acima.</p>';
+}
+function comprasAgrupadas() {
+  const m = new Map();
+  D.ingredientes.forEach(g => {
+    if (!(g.nome || '').trim()) return;
+    const k = g.nome.trim().toLowerCase() + '|' + g.unidade;
+    if (!m.has(k)) m.set(k, { nome: g.nome.trim(), unidade: g.unidade, qtd: 0, pratos: new Set(), itens: [] });
+    const x = m.get(k); x.qtd += +g.qtd || 0; x.itens.push(g);
+    const c = D.cardapio.find(c => c.id === g.cardapio_id); if (c) x.pratos.add((c.item || '').trim());
+  });
+  return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+function renderCompras() {
+  const L = comprasAgrupadas(), feitos = L.filter(x => x.itens.every(g => g.comprado)).length;
+  document.getElementById('compras-lista').innerHTML = L.length ? `<p><strong>${feitos}/${L.length}</strong> itens comprados</p>
+    <table><thead><tr><th style="width:40px">✓</th><th>Item</th><th class="num">Qtd</th><th>Unidade</th><th>Usado em</th></tr></thead><tbody>` +
+    L.map((x, j) => { const ok = x.itens.every(g => g.comprado);
+      return `<tr style="${ok ? 'opacity:.5;text-decoration:line-through' : ''}"><td><input type="checkbox" ${ok ? 'checked' : ''} onchange="marcarCompra(${j}, this.checked)"></td>
+      <td><strong>${esc(x.nome)}</strong></td><td class="num">${(+x.qtd.toFixed(2)).toLocaleString('pt-BR')}</td><td>${esc(x.unidade)}</td><td class="muted">${esc([...x.pratos].join(', '))}</td></tr>`; }).join('') +
+    '</tbody></table>' : '<p class="muted">Nenhum ingrediente cadastrado ainda.</p>';
+}
+async function marcarCompra(j, v) {
+  const x = comprasAgrupadas()[j]; const ids = x.itens.map(g => g.id);
+  x.itens.forEach(g => g.comprado = v); renderCompras(); stats();
+  const { error } = await sb.from('ingredientes').update({ comprado: v }).in('id', ids);
+  error ? aviso('Erro ao salvar: ' + error.message, true) : aviso('Salvo ✓');
+}
+async function addIngr(cid) {
+  const { data, error } = await sb.from('ingredientes').insert({ cardapio_id: cid }).select().single();
+  if (error) return aviso('Erro ao adicionar: ' + error.message, true);
+  D.ingredientes.push(data); renderIngr(); renderCompras();
+}
+async function delIngr(i) {
+  if (!confirm('Remover este ingrediente?')) return;
+  const { error } = await sb.from('ingredientes').delete().eq('id', D.ingredientes[i].id);
+  if (error) return aviso('Erro ao remover: ' + error.message, true);
+  D.ingredientes.splice(i, 1); renderIngr(); renderCompras(); stats();
+}
 
 function table(key) {
   const cols = SCHEMA[key], el = document.getElementById('t-' + key);
@@ -159,13 +218,15 @@ const esc = s => String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(
 async function add(key) {
   const { data, error } = await sb.from(key).insert({}).select().single();
   if (error) return aviso('Erro ao adicionar: ' + error.message, true);
-  D[key].push(data); table(key); stats();
+  D[key].push(data); table(key); if (key === 'cardapio') renderIngr(); stats();
 }
 async function del(key, i) {
   if (!confirm('Remover esta linha?')) return;
   const { error } = await sb.from(key).delete().eq('id', D[key][i].id);
   if (error) return aviso('Erro ao remover: ' + error.message, true);
-  D[key].splice(i, 1); renderAll(); aviso('Removido ✓');
+  const [rem] = D[key].splice(i, 1);
+  if (key === 'cardapio') D.ingredientes = D.ingredientes.filter(g => g.cardapio_id !== rem.id);
+  renderAll(); aviso('Removido ✓');
 }
 
 document.addEventListener('input', e => {
@@ -174,8 +235,10 @@ document.addEventListener('input', e => {
   const v = t === 'checkbox' ? e.target.checked : t === 'number' ? (+e.target.value || 0) : t === 'date' ? (e.target.value || null) : e.target.value;
   D[k][i][f] = v; gravar(k, D[k][i].id, f, v);
   save();
+  if (k === 'ingredientes') renderCompras();
 });
-document.addEventListener('change', e => { if (e.target.dataset.k === 'convidados' && e.target.dataset.f === 'nome') renderAll(); });
+document.addEventListener('change', e => { if (e.target.dataset.k === 'cardapio' && e.target.dataset.f === 'item') { renderIngr(); renderCompras(); }
+  if (e.target.dataset.k === 'convidados' && e.target.dataset.f === 'nome') renderAll(); });
 
 function stat(l, v, cls = '') { return `<div class="stat"><div class="label">${l}</div><div class="value ${cls}">${v}</div></div>`; }
 function stats() {
@@ -193,16 +256,19 @@ function stats() {
   document.getElementById('statsResumo').innerHTML =
     stat('Convidados', D.convidados.length) + stat('Confirmados (pessoas)', pessoas) +
     stat('Itens do cardápio', D.cardapio.length) + stat('Tarefas feitas', D.estrutura.filter(x => x.ok).length + '/' + D.estrutura.length) +
-    stat('Presentes comprados', D.presentes.filter(p => p.comprado).length + '/' + D.presentes.length) + stat('Custo total', brl(desp + pres));
+    stat('Tarefas pessoais', D.tarefas.filter(x => x.feito).length + '/' + D.tarefas.length) + stat('Presentes comprados', D.presentes.filter(p => p.comprado).length + '/' + D.presentes.length) + stat('Custo total', brl(desp + pres));
   const p = [];
   D.cardapio.filter(c => !c.resp).forEach(c => p.push(`🍽️ "${c.item || 'item sem nome'}" sem responsável`));
   D.estrutura.filter(x => !x.ok).forEach(x => p.push(`🪑 ${x.tarefa || 'tarefa'} — ${x.resp || 'sem responsável'}${x.prazo ? ' (até ' + x.prazo.split('-').reverse().join('/') + ')' : ''}`));
+  D.tarefas.filter(x => !x.feito).forEach(x => p.push(`✅ ${x.tarefa || 'tarefa'}${x.prazo ? ' (até ' + x.prazo.split('-').reverse().join('/') + ')' : ''}`));
+  const faltam = comprasAgrupadas().filter(x => !x.itens.every(g => g.comprado)).length;
+  if (faltam) p.push(`🛒 ${faltam} itens da lista de compras ainda não comprados`);
   D.presentes.filter(x => !x.comprado).forEach(x => p.push(`🎁 Comprar presente para ${x.para || '?'}`));
   D.convidados.filter(c => c.status === 'Convidado' || c.status === 'Talvez').forEach(c => p.push(`📩 Confirmar presença de ${c.nome}`));
   document.getElementById('pendencias').innerHTML = p.length ? '<ul>' + p.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="muted">Tudo certo! 🎉</p>';
 }
 
-function renderAll() { Object.keys(SCHEMA).forEach(table); stats(); }
+function renderAll() { Object.keys(SCHEMA).forEach(table); renderIngr(); renderCompras(); stats(); }
 document.getElementById('nav').innerHTML = TABS.map(([id, l]) => `<button data-t="${id}">${l}</button>`).join('');
 function show(id) {
   document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === id));
