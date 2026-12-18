@@ -273,7 +273,8 @@ document.getElementById('nav').innerHTML = TABS.map(([id, l]) => `<button data-t
 function show(id) {
   document.querySelectorAll('section').forEach(s => s.classList.toggle('active', s.id === id));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.t === id));
-  location.hash = id;
+  history.replaceState(null, '', '#' + id);
+  window.scrollTo(0, 0);
 }
 document.getElementById('nav').onclick = e => e.target.dataset.t && show(e.target.dataset.t);
 
