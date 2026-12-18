@@ -39,6 +39,8 @@
   .tools { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
   .tools button, .tools label { border:1px solid rgba(255,255,255,.5); background:transparent; color:#fff; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
   .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .handle { cursor:grab; color:#aaa; font-size:20px; text-align:center; touch-action:none; user-select:none; padding:4px 2px; }
+  tr.arrastando { background:#fff4dc; box-shadow:0 2px 8px rgba(0,0,0,.15); }
   .muted { color:var(--muted); font-size:13px; }
   @media print { nav, .add, .del, .tools { display:none; } section { display:block !important; } }
 </style>
@@ -110,6 +112,7 @@ async function carregar() {
   const ig = await sb.from('ingredientes').select('*').order('criado_em');
   if (ig.error) return aviso('Erro ao carregar ingredientes: ' + ig.error.message, true);
   D.ingredientes = ig.data;
+  D.tarefas.sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
   ['nome','data','local'].forEach(f => document.getElementById('ev' + f[0].toUpperCase() + f.slice(1)).value = D.evento[f] || '');
   renderAll();
 }
@@ -199,9 +202,10 @@ async function delIngr(i) {
 
 function table(key) {
   const cols = SCHEMA[key], el = document.getElementById('t-' + key);
-  let h = '<table><thead><tr>' + cols.map(c => `<th>${c[1]}</th>`).join('') + '<th></th></tr></thead><tbody>';
+  const drag = key === 'tarefas';
+  let h = '<table><thead><tr>' + (drag ? '<th style="width:30px"></th>' : '') + cols.map(c => `<th>${c[1]}</th>`).join('') + '<th></th></tr></thead><tbody>';
   D[key].forEach((row, i) => {
-    h += '<tr>' + cols.map(([f,, t]) => {
+    h += `<tr data-i="${i}">` + (drag ? '<td class="handle" title="Arraste para reordenar">⠿</td>' : '') + cols.map(([f,, t]) => {
       const v = row[f] ?? '', a = `data-k="${key}" data-i="${i}" data-f="${f}"`;
       if (t === 'check') return `<td><input type="checkbox" ${a} ${v ? 'checked' : ''}></td>`;
       if (t === 'pessoa' || Array.isArray(t)) {
@@ -216,7 +220,8 @@ function table(key) {
 }
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 async function add(key) {
-  const { data, error } = await sb.from(key).insert({}).select().single();
+  const novo = key === 'tarefas' ? { ordem: Math.max(0, ...D.tarefas.map(t => t.ordem || 0)) + 1 } : {};
+  const { data, error } = await sb.from(key).insert(novo).select().single();
   if (error) return aviso('Erro ao adicionar: ' + error.message, true);
   D[key].push(data); table(key); if (key === 'cardapio') renderIngr(); stats();
 }
@@ -267,6 +272,31 @@ function stats() {
   D.convidados.filter(c => c.status === 'Convidado' || c.status === 'Talvez').forEach(c => p.push(`📩 Confirmar presença de ${c.nome}`));
   document.getElementById('pendencias').innerHTML = p.length ? '<ul>' + p.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="muted">Tudo certo! 🎉</p>';
 }
+
+// ===== Reordenar tarefas arrastando (mouse e toque) =====
+let arr = null;
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest('#t-tarefas .handle'); if (!h) return;
+  e.preventDefault(); arr = h.closest('tr'); arr.classList.add('arrastando');
+});
+document.addEventListener('pointermove', e => {
+  if (!arr) return; e.preventDefault();
+  const alvo = document.elementFromPoint(e.clientX, e.clientY)?.closest('#t-tarefas tbody tr');
+  if (!alvo || alvo === arr) return;
+  const r = alvo.getBoundingClientRect();
+  alvo.parentNode.insertBefore(arr, e.clientY < r.top + r.height / 2 ? alvo : alvo.nextSibling);
+}, { passive: false });
+document.addEventListener('pointerup', async () => {
+  if (!arr) return; arr.classList.remove('arrastando');
+  const nova = [...document.querySelectorAll('#t-tarefas tbody tr')].map(tr => D.tarefas[+tr.dataset.i]);
+  arr = null;
+  const mudou = nova.map((t, n) => [t, n + 1]).filter(([t, n]) => t.ordem !== n);
+  D.tarefas = nova; mudou.forEach(([t, n]) => t.ordem = n);
+  table('tarefas'); if (!mudou.length) return;
+  const res = await Promise.all(mudou.map(([t, n]) => sb.from('tarefas').update({ ordem: n }).eq('id', t.id)));
+  const err = res.find(x => x.error);
+  err ? aviso('Erro ao salvar ordem: ' + err.error.message, true) : aviso('Ordem salva ✓');
+});
 
 function renderAll() { Object.keys(SCHEMA).forEach(table); renderIngr(); renderCompras(); stats(); }
 document.getElementById('nav').innerHTML = TABS.map(([id, l]) => `<button data-t="${id}">${l}</button>`).join('');
